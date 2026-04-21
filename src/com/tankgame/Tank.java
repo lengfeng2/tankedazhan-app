@@ -60,7 +60,7 @@ public abstract class Tank {
      * @param gamePanel 游戏面板
      */
     public void update(GamePanel gamePanel) {
-        if (moving && !blocked) {
+        if (moving) {
             move();
         }
     }

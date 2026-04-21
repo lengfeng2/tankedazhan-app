@@ -6,6 +6,7 @@ import java.awt.Dimension;
 import java.awt.Font;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
+import java.awt.GraphicsEnvironment;
 import java.awt.event.KeyAdapter;
 import java.awt.event.KeyEvent;
 import java.awt.image.BufferedImage;
@@ -62,10 +63,15 @@ public class GamePanel extends JPanel implements Runnable {
     private BufferedImage offScreenImage;
     private Graphics2D offScreenGraphics;
     
+    // 中文字体
+    private Font chineseFont;
+    
     /**
      * 构造函数
      */
     public GamePanel() {
+        // 初始化中文字体
+        initChineseFont();
         // 设置面板属性
         setPreferredSize(new Dimension(SCREEN_WIDTH, SCREEN_HEIGHT));
         setBackground(Color.BLACK);
@@ -91,6 +97,44 @@ public class GamePanel extends JPanel implements Runnable {
         
         // 初始化游戏
         initGame();
+    }
+    
+    /**
+     * 初始化中文字体
+     */
+    private void initChineseFont() {
+        // 尝试使用支持中文的字体
+        String[] fontNames = {
+            "Microsoft YaHei",
+            "SimHei",
+            "Dialog",
+            "SansSerif"
+        };
+        
+        GraphicsEnvironment ge = GraphicsEnvironment.getLocalGraphicsEnvironment();
+        String[] availableFonts = ge.getAvailableFontFamilyNames();
+        
+        for (String fontName : fontNames) {
+            for (String available : availableFonts) {
+                if (available.equalsIgnoreCase(fontName)) {
+                    chineseFont = new Font(fontName, Font.PLAIN, 12);
+                    return;
+                }
+            }
+        }
+        
+        // 如果找不到支持中文的字体，使用默认字体
+        chineseFont = new Font("Arial", Font.PLAIN, 12);
+    }
+    
+    /**
+     * 获取指定样式和大小的中文字体
+     * @param style 字体样式
+     * @param size 字体大小
+     * @return 字体对象
+     */
+    private Font getChineseFont(int style, float size) {
+        return chineseFont.deriveFont(style, size);
     }
     
     /**
@@ -128,11 +172,13 @@ public class GamePanel extends JPanel implements Runnable {
      * 生成敌人坦克
      */
     private void spawnEnemies() {
-        // 敌人生成点
+        // 敌人生成点（在游戏区域内，不包括右侧UI面板）
+        // 游戏区域宽度 = SCREEN_WIDTH - 120 = 800 - 120 = 680
+        // 680 / 32 ≈ 21.25，所以最大瓦片索引是20
         int[][] spawnPoints = {
-            {TILE_SIZE, TILE_SIZE},
-            {TILE_SIZE * 12, TILE_SIZE},
-            {TILE_SIZE * 23, TILE_SIZE}
+            {TILE_SIZE, TILE_SIZE},                    // x=32
+            {TILE_SIZE * 10, TILE_SIZE},               // x=320
+            {TILE_SIZE * 18, TILE_SIZE}                // x=576
         };
         
         // 最多同时存在4个敌人
@@ -316,8 +362,7 @@ public class GamePanel extends JPanel implements Runnable {
      * 切换全屏模式
      */
     private void toggleFullScreen() {
-        isFullScreen = !isFullScreen;
-        // 这里简单实现，实际全屏需要操作JFrame
+        TankGameMain.toggleFullScreen();
     }
     
     /**
@@ -331,15 +376,71 @@ public class GamePanel extends JPanel implements Runnable {
         // 处理玩家输入
         handlePlayerInput();
         
-        // 更新玩家
-        player.update(this);
+        // 保存所有坦克的位置
+        int prevPlayerX = player.getX();
+        int prevPlayerY = player.getY();
         
-        // 更新敌人
-        for (int i = enemies.size() - 1; i >= 0; i--) {
-            EnemyTank enemy = enemies.get(i);
+        int[] prevEnemyX = new int[enemies.size()];
+        int[] prevEnemyY = new int[enemies.size()];
+        for (int i = 0; i < enemies.size(); i++) {
+            prevEnemyX[i] = enemies.get(i).getX();
+            prevEnemyY[i] = enemies.get(i).getY();
+        }
+        
+        // 更新所有坦克（移动）
+        player.update(this);
+        for (EnemyTank enemy : enemies) {
             enemy.update(this);
-            
-            // 敌人随机射击
+        }
+        
+        // 检查玩家与地图/边界碰撞
+        if (checkTankMapOrBorderCollision(player)) {
+            player.setX(prevPlayerX);
+            player.setY(prevPlayerY);
+        }
+        
+        // 检查敌人与地图/边界碰撞
+        for (int i = 0; i < enemies.size(); i++) {
+            EnemyTank enemy = enemies.get(i);
+            if (checkTankMapOrBorderCollision(enemy)) {
+                enemy.setX(prevEnemyX[i]);
+                enemy.setY(prevEnemyY[i]);
+                // 敌人碰撞后有概率改变方向
+                if (random.nextDouble() < 0.5) {
+                    Direction[] dirs = Direction.values();
+                    enemy.setDirection(dirs[random.nextInt(dirs.length)]);
+                }
+            }
+        }
+        
+        // 检查玩家与敌人碰撞
+        for (int i = 0; i < enemies.size(); i++) {
+            EnemyTank enemy = enemies.get(i);
+            if (player.getBounds().intersects(enemy.getBounds())) {
+                // 都回退
+                player.setX(prevPlayerX);
+                player.setY(prevPlayerY);
+                enemy.setX(prevEnemyX[i]);
+                enemy.setY(prevEnemyY[i]);
+            }
+        }
+        
+        // 检查敌人之间的碰撞
+        for (int i = 0; i < enemies.size(); i++) {
+            for (int j = i + 1; j < enemies.size(); j++) {
+                EnemyTank e1 = enemies.get(i);
+                EnemyTank e2 = enemies.get(j);
+                if (e1.getBounds().intersects(e2.getBounds())) {
+                    e1.setX(prevEnemyX[i]);
+                    e1.setY(prevEnemyY[i]);
+                    e2.setX(prevEnemyX[j]);
+                    e2.setY(prevEnemyY[j]);
+                }
+            }
+        }
+        
+        // 敌人随机射击
+        for (EnemyTank enemy : enemies) {
             if (random.nextDouble() < 0.02) {
                 enemy.shoot(this);
             }
@@ -372,15 +473,6 @@ public class GamePanel extends JPanel implements Runnable {
             checkBulletTankCollision(bullet, i);
         }
         
-        // 检查坦克与地图碰撞
-        checkTankMapCollision(player);
-        for (EnemyTank enemy : enemies) {
-            checkTankMapCollision(enemy);
-        }
-        
-        // 检查坦克之间的碰撞
-        checkTankTankCollision();
-        
         // 检查道具收集
         checkPowerUpCollection();
         
@@ -400,6 +492,42 @@ public class GamePanel extends JPanel implements Runnable {
         
         // 检查游戏状态
         checkGameState();
+    }
+    
+    /**
+     * 检查坦克与地图或边界碰撞
+     * @param tank 坦克
+     * @return 是否碰撞
+     */
+    private boolean checkTankMapOrBorderCollision(Tank tank) {
+        int x = tank.getX();
+        int y = tank.getY();
+        int width = tank.getWidth();
+        int height = tank.getHeight();
+        
+        // 检查边界（考虑右侧UI面板）
+        int gameWidth = SCREEN_WIDTH - 120; // 减去右侧UI面板宽度
+        if (x < 0 || x + width > gameWidth ||
+            y < 0 || y + height > SCREEN_HEIGHT) {
+            return true;
+        }
+        
+        // 检查地图碰撞
+        int left = x / TILE_SIZE;
+        int right = (x + width - 1) / TILE_SIZE;
+        int top = y / TILE_SIZE;
+        int bottom = (y + height - 1) / TILE_SIZE;
+        
+        for (int tx = left; tx <= right; tx++) {
+            for (int ty = top; ty <= bottom; ty++) {
+                Tile tile = gameMap.getTile(tx, ty);
+                if (tile != null && tile.isSolid()) {
+                    return true;
+                }
+            }
+        }
+        
+        return false;
     }
     
     /**
@@ -808,20 +936,20 @@ public class GamePanel extends JPanel implements Runnable {
     private void renderMenu(Graphics2D g) {
         // 标题
         g.setColor(Color.YELLOW);
-        g.setFont(new Font("Arial", Font.BOLD, 48));
+        g.setFont(getChineseFont(Font.BOLD, 48));
         String title = "坦克大战";
         int titleWidth = g.getFontMetrics().stringWidth(title);
         g.drawString(title, (SCREEN_WIDTH - titleWidth) / 2, 150);
         
         // 副标题
         g.setColor(Color.RED);
-        g.setFont(new Font("Arial", Font.BOLD, 24));
+        g.setFont(getChineseFont(Font.BOLD, 24));
         String subtitle = "无敌版";
         int subtitleWidth = g.getFontMetrics().stringWidth(subtitle);
         g.drawString(subtitle, (SCREEN_WIDTH - subtitleWidth) / 2, 200);
         
         // 菜单选项
-        g.setFont(new Font("Arial", Font.BOLD, 20));
+        g.setFont(getChineseFont(Font.BOLD, 20));
         String[] options = {"开始游戏", "全屏切换", "退出"};
         
         for (int i = 0; i < options.length; i++) {
@@ -836,7 +964,7 @@ public class GamePanel extends JPanel implements Runnable {
         
         // 操作说明
         g.setColor(Color.CYAN);
-        g.setFont(new Font("Arial", Font.PLAIN, 14));
+        g.setFont(getChineseFont(Font.PLAIN, 14));
         g.drawString("操作说明：", 20, 500);
         g.drawString("W/A/S/D 或 方向键 - 移动", 20, 520);
         g.drawString("空格键 - 射击", 20, 540);
@@ -895,7 +1023,7 @@ public class GamePanel extends JPanel implements Runnable {
         
         // 关卡
         g.setColor(Color.WHITE);
-        g.setFont(new Font("Arial", Font.BOLD, 16));
+        g.setFont(getChineseFont(Font.BOLD, 16));
         g.drawString("关卡: " + level, SCREEN_WIDTH - 110, 30);
         
         // 生命
@@ -936,14 +1064,14 @@ public class GamePanel extends JPanel implements Runnable {
         
         // 暂停文字
         g.setColor(Color.YELLOW);
-        g.setFont(new Font("Arial", Font.BOLD, 48));
+        g.setFont(getChineseFont(Font.BOLD, 48));
         String text = "游戏暂停";
         int textWidth = g.getFontMetrics().stringWidth(text);
         g.drawString(text, (SCREEN_WIDTH - textWidth) / 2, 250);
         
         // 操作提示
         g.setColor(Color.WHITE);
-        g.setFont(new Font("Arial", Font.BOLD, 20));
+        g.setFont(getChineseFont(Font.BOLD, 20));
         g.drawString("按 P 或 ESC 继续游戏", 300, 320);
         g.drawString("按 R 重新开始", 300, 360);
         g.drawString("按 Q 退出到菜单", 300, 400);
@@ -959,14 +1087,14 @@ public class GamePanel extends JPanel implements Runnable {
         
         // 游戏结束文字
         g.setColor(Color.RED);
-        g.setFont(new Font("Arial", Font.BOLD, 56));
+        g.setFont(getChineseFont(Font.BOLD, 56));
         String text = "游戏结束";
         int textWidth = g.getFontMetrics().stringWidth(text);
         g.drawString(text, (SCREEN_WIDTH - textWidth) / 2, 200);
         
         // 最终分数
         g.setColor(Color.YELLOW);
-        g.setFont(new Font("Arial", Font.BOLD, 32));
+        g.setFont(getChineseFont(Font.BOLD, 32));
         String scoreText = "最终分数: " + score;
         int scoreWidth = g.getFontMetrics().stringWidth(scoreText);
         g.drawString(scoreText, (SCREEN_WIDTH - scoreWidth) / 2, 280);
@@ -978,7 +1106,7 @@ public class GamePanel extends JPanel implements Runnable {
         
         // 操作提示
         g.setColor(Color.WHITE);
-        g.setFont(new Font("Arial", Font.BOLD, 20));
+        g.setFont(getChineseFont(Font.BOLD, 20));
         g.drawString("按 R 重新开始", 300, 420);
         g.drawString("按 Q 退出到菜单", 300, 460);
     }
