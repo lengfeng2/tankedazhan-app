@@ -51,8 +51,9 @@ public class TankGameMain {
     public static void toggleFullScreen() {
         if (graphicsDevice.isFullScreenSupported()) {
             if (isFullScreen) {
-                // 退出全屏
+                // 退出全屏 - 必须先 dispose，再设置 undecorated
                 graphicsDevice.setFullScreenWindow(null);
+                frame.dispose();
                 frame.setUndecorated(false);
                 frame.pack();
                 frame.setLocationRelativeTo(null);

@@ -388,52 +388,21 @@ public class GamePanel extends JPanel implements Runnable {
         // 处理玩家输入
         handlePlayerInput();
         
-        // 保存所有坦克的位置
-        int prevPlayerX = player.getX();
-        int prevPlayerY = player.getY();
+        // 更新玩家坦克（先预测再检测）
+        updateTankWithCollision(player);
         
-        int[] prevEnemyX = new int[enemies.size()];
-        int[] prevEnemyY = new int[enemies.size()];
-        for (int i = 0; i < enemies.size(); i++) {
-            prevEnemyX[i] = enemies.get(i).getX();
-            prevEnemyY[i] = enemies.get(i).getY();
-        }
-        
-        // 更新所有坦克（移动）
-        player.update(this);
-        for (EnemyTank enemy : enemies) {
-            enemy.update(this);
-        }
-        
-        // 检查玩家与地图/边界碰撞
-        if (checkTankMapOrBorderCollision(player)) {
-            player.setX(prevPlayerX);
-            player.setY(prevPlayerY);
-        }
-        
-        // 检查敌人与地图/边界碰撞
+        // 更新敌人坦克
         for (int i = 0; i < enemies.size(); i++) {
             EnemyTank enemy = enemies.get(i);
-            if (checkTankMapOrBorderCollision(enemy)) {
-                enemy.setX(prevEnemyX[i]);
-                enemy.setY(prevEnemyY[i]);
-                // 敌人碰撞后有概率改变方向
-                if (random.nextDouble() < 0.5) {
-                    Direction[] dirs = Direction.values();
-                    enemy.setDirection(dirs[random.nextInt(dirs.length)]);
-                }
-            }
+            updateTankWithCollision(enemy);
         }
         
         // 检查玩家与敌人碰撞
         for (int i = 0; i < enemies.size(); i++) {
             EnemyTank enemy = enemies.get(i);
             if (player.getBounds().intersects(enemy.getBounds())) {
-                // 都回退
-                player.setX(prevPlayerX);
-                player.setY(prevPlayerY);
-                enemy.setX(prevEnemyX[i]);
-                enemy.setY(prevEnemyY[i]);
+                // 分离重叠的坦克
+                separateTanks(player, enemy);
             }
         }
         
@@ -443,10 +412,7 @@ public class GamePanel extends JPanel implements Runnable {
                 EnemyTank e1 = enemies.get(i);
                 EnemyTank e2 = enemies.get(j);
                 if (e1.getBounds().intersects(e2.getBounds())) {
-                    e1.setX(prevEnemyX[i]);
-                    e1.setY(prevEnemyY[i]);
-                    e2.setX(prevEnemyX[j]);
-                    e2.setY(prevEnemyY[j]);
+                    separateTanks(e1, e2);
                 }
             }
         }
@@ -504,6 +470,117 @@ public class GamePanel extends JPanel implements Runnable {
         
         // 检查游戏状态
         checkGameState();
+    }
+    
+    /**
+     * 更新坦克，带碰撞检测
+     * @param tank 坦克
+     */
+    private void updateTankWithCollision(Tank tank) {
+        if (!tank.isMoving()) {
+            return;
+        }
+        
+        // 预测移动后的位置
+        int nextX = tank.getX();
+        int nextY = tank.getY();
+        
+        switch (tank.getDirection()) {
+            case UP:
+                nextY -= tank.getSpeed();
+                break;
+            case DOWN:
+                nextY += tank.getSpeed();
+                break;
+            case LEFT:
+                nextX -= tank.getSpeed();
+                break;
+            case RIGHT:
+                nextX += tank.getSpeed();
+                break;
+        }
+        
+        // 保存当前位置
+        int oldX = tank.getX();
+        int oldY = tank.getY();
+        
+        // 临时移动到预测位置进行碰撞检测
+        tank.setX(nextX);
+        tank.setY(nextY);
+        
+        // 检查是否与地图或边界碰撞
+        if (checkTankMapOrBorderCollision(tank)) {
+            // 碰撞，回退到原位置
+            tank.setX(oldX);
+            tank.setY(oldY);
+            
+            // 如果是敌人，碰撞后有概率改变方向
+            if (tank instanceof EnemyTank) {
+                if (random.nextDouble() < 0.5) {
+                    Direction[] dirs = Direction.values();
+                    tank.setDirection(dirs[random.nextInt(dirs.length)]);
+                }
+            }
+        }
+        // 否则保持在预测位置（已经移动了）
+    }
+    
+    /**
+     * 分离重叠的坦克
+     * @param t1 坦克1
+     * @param t2 坦克2
+     */
+    private void separateTanks(Tank t1, Tank t2) {
+        // 计算重叠量
+        int dx = t2.getX() - t1.getX();
+        int dy = t2.getY() - t1.getY();
+        
+        // 计算中心点
+        int t1CenterX = t1.getX() + t1.getWidth() / 2;
+        int t1CenterY = t1.getY() + t1.getHeight() / 2;
+        int t2CenterX = t2.getX() + t2.getWidth() / 2;
+        int t2CenterY = t2.getY() + t2.getHeight() / 2;
+        
+        int diffX = t2CenterX - t1CenterX;
+        int diffY = t2CenterY - t1CenterY;
+        
+        // 根据重叠方向分离
+        if (Math.abs(diffX) > Math.abs(diffY)) {
+            // 水平分离
+            if (diffX > 0) {
+                // t2 在 t1 右边
+                int overlap = (t1.getX() + t1.getWidth()) - t2.getX();
+                t2.setX(t2.getX() + overlap / 2 + 1);
+                t1.setX(t1.getX() - overlap / 2 - 1);
+            } else {
+                // t2 在 t1 左边
+                int overlap = (t2.getX() + t2.getWidth()) - t1.getX();
+                t1.setX(t1.getX() + overlap / 2 + 1);
+                t2.setX(t2.getX() - overlap / 2 - 1);
+            }
+        } else {
+            // 垂直分离
+            if (diffY > 0) {
+                // t2 在 t1 下边
+                int overlap = (t1.getY() + t1.getHeight()) - t2.getY();
+                t2.setY(t2.getY() + overlap / 2 + 1);
+                t1.setY(t1.getY() - overlap / 2 - 1);
+            } else {
+                // t2 在 t1 上边
+                int overlap = (t2.getY() + t2.getHeight()) - t1.getY();
+                t1.setY(t1.getY() + overlap / 2 + 1);
+                t2.setY(t2.getY() - overlap / 2 - 1);
+            }
+        }
+        
+        // 确保分离后不超出边界
+        if (checkTankMapOrBorderCollision(t1)) {
+            // 如果t1分离后碰撞，只移动t2
+            int moveX = t2.getX() - t1.getX();
+            int moveY = t2.getY() - t1.getY();
+            t2.setX(t2.getX() + moveX / 2);
+            t2.setY(t2.getY() + moveY / 2);
+        }
     }
     
     /**
@@ -567,26 +644,34 @@ public class GamePanel extends JPanel implements Runnable {
      * 检查子弹与地图碰撞
      */
     private boolean checkBulletMapCollision(Bullet bullet) {
-        int tileX = bullet.getX() / TILE_SIZE;
-        int tileY = bullet.getY() / TILE_SIZE;
+        int bulletX = bullet.getX();
+        int bulletY = bullet.getY();
+        int bulletWidth = Bullet.WIDTH;
+        int bulletHeight = Bullet.HEIGHT;
         
-        // 检查子弹周围的地图块
-        for (int dx = -1; dx <= 1; dx++) {
-            for (int dy = -1; dy <= 1; dy++) {
-                int checkX = tileX + dx;
-                int checkY = tileY + dy;
-                
-                if (checkX >= 0 && checkX < MAP_WIDTH && checkY >= 0 && checkY < MAP_HEIGHT) {
-                    Tile tile = gameMap.getTile(checkX, checkY);
+        // 计算子弹覆盖的瓦片范围
+        int left = bulletX / TILE_SIZE;
+        int right = (bulletX + bulletWidth - 1) / TILE_SIZE;
+        int top = bulletY / TILE_SIZE;
+        int bottom = (bulletY + bulletHeight - 1) / TILE_SIZE;
+        
+        // 精确检查子弹覆盖的所有瓦片
+        for (int tx = left; tx <= right; tx++) {
+            for (int ty = top; ty <= bottom; ty++) {
+                if (tx >= 0 && tx < MAP_WIDTH && ty >= 0 && ty < MAP_HEIGHT) {
+                    Tile tile = gameMap.getTile(tx, ty);
                     if (tile != null && tile.isSolid()) {
-                        if (tile.getType() == Tile.TYPE_BRICK) {
-                            // 可破坏的砖块
-                            gameMap.setTile(checkX, checkY, null);
-                            explosions.add(new Explosion(checkX * TILE_SIZE, checkY * TILE_SIZE));
-                            return true;
-                        } else if (tile.getType() == Tile.TYPE_STEEL) {
-                            // 不可破坏的钢铁
-                            return true;
+                        // 精确碰撞检测
+                        if (bullet.getBounds().intersects(tile.getBounds())) {
+                            if (tile.getType() == Tile.TYPE_BRICK) {
+                                // 可破坏的砖块
+                                gameMap.setTile(tx, ty, null);
+                                explosions.add(new Explosion(tx * TILE_SIZE, ty * TILE_SIZE));
+                                return true;
+                            } else if (tile.getType() == Tile.TYPE_STEEL) {
+                                // 不可破坏的钢铁
+                                return true;
+                            }
                         }
                     }
                 }
