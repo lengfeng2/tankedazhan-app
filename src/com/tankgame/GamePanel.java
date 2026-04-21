@@ -76,6 +76,7 @@ public class GamePanel extends JPanel implements Runnable {
         setPreferredSize(new Dimension(SCREEN_WIDTH, SCREEN_HEIGHT));
         setBackground(Color.BLACK);
         setFocusable(true);
+        setRequestFocusEnabled(true);
         
         // 初始化键盘输入
         keys = new boolean[256];
@@ -95,8 +96,19 @@ public class GamePanel extends JPanel implements Runnable {
             }
         });
         
+        // 添加焦点监听器
+        addFocusListener(new java.awt.event.FocusAdapter() {
+            @Override
+            public void focusGained(java.awt.event.FocusEvent e) {
+                // 获取焦点时可以做一些处理
+            }
+        });
+        
         // 初始化游戏
         initGame();
+        
+        // 请求焦点
+        requestFocusInWindow();
     }
     
     /**
@@ -588,6 +600,17 @@ public class GamePanel extends JPanel implements Runnable {
      * 检查子弹与坦克碰撞
      */
     private void checkBulletTankCollision(Bullet bullet, int bulletIndex) {
+        // 检查子弹击中基地（任何子弹都可能击中基地）
+        if (base != null && !base.isDestroyed()) {
+            if (bullet.getBounds().intersects(base.getBounds())) {
+                // 基地被击中
+                base.setDestroyed(true);
+                bullets.remove(bulletIndex);
+                explosions.add(new Explosion(base.getX(), base.getY()));
+                return;
+            }
+        }
+        
         // 检查玩家子弹击中敌人
         if (bullet.isPlayerBullet()) {
             for (int i = enemies.size() - 1; i >= 0; i--) {
@@ -834,9 +857,20 @@ public class GamePanel extends JPanel implements Runnable {
      * 生成道具
      */
     private void spawnPowerUp() {
-        // 随机位置（不在地图边缘）
-        int x = random.nextInt(MAP_WIDTH - 4) * TILE_SIZE + TILE_SIZE * 2;
-        int y = random.nextInt(MAP_HEIGHT - 4) * TILE_SIZE + TILE_SIZE * 2;
+        // 游戏区域宽度（不包括右侧UI面板）
+        int gameAreaWidth = SCREEN_WIDTH - 120;
+        // 计算可用的瓦片数（减去左右边距和道具尺寸）
+        int maxTilesX = (gameAreaWidth - TILE_SIZE * 2) / TILE_SIZE - 2;
+        int maxTilesY = MAP_HEIGHT - 4;
+        
+        // 随机位置（不在地图边缘，且在游戏区域内）
+        int x = random.nextInt(maxTilesX) * TILE_SIZE + TILE_SIZE * 2;
+        int y = random.nextInt(maxTilesY) * TILE_SIZE + TILE_SIZE * 2;
+        
+        // 确保不会超出游戏区域
+        if (x + TILE_SIZE > gameAreaWidth) {
+            x = gameAreaWidth - TILE_SIZE - TILE_SIZE;
+        }
         
         // 随机道具类型（包括无敌版特色道具）
         int type = random.nextInt(8); // 8种道具类型
